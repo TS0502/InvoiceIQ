@@ -1,0 +1,13 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local SQLite database
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+
+# Environment files
+.env
+.venv/
+venv/

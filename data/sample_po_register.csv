@@ -1,0 +1,6 @@
+po_number,vendor_name,po_date,currency,item_code,item_description,ordered_quantity,unit_price,tax_rate
+PO1001,ABC Supplies,2026-12-01,INR,LAP001,Laptop,100,50000,18
+PO1001,ABC Supplies,2026-12-01,INR,MOU001,Wireless Mouse,200,500,18
+PO1002,XYZ Technologies,2026-12-05,INR,MON001,Monitor,50,15000,18
+PO1003,Global Office,2026-12-08,INR,CHR001,Office Chair,100,5000,18
+PO1004,ABC Supplies,2026-12-10,INR,KEY001,Keyboard,100,1000,18
