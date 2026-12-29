@@ -7,7 +7,6 @@ from pathlib import Path
 from database.db import SessionLocal
 from database.models import PurchaseOrder, PurchaseOrderLine
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CSV_PATH = PROJECT_ROOT / "data" / "sample_po_register.csv"
 
