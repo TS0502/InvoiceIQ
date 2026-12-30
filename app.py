@@ -3,8 +3,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import pandas as pd
-import plotly.express as px
 import streamlit as st
+
+try:
+    import plotly.express as px
+
+    HAS_PLOTLY = True
+except ModuleNotFoundError:
+    px = None
+    HAS_PLOTLY = False
 
 from config.settings import (
     APP_NAME,
@@ -214,25 +221,31 @@ if page == "Overview":
             })
 
             if counts["total"] > 0:
-                fig = px.bar(
-                    distribution,
-                    x="Decision",
-                    y="Invoices",
-                    color="Decision",
-                    color_discrete_map={
-                        "Approved": "#2e7d32",
-                        "Review": "#ed6c02",
-                        "Rejected": "#c62828",
-                        "Pending": "#1565c0",
-                    },
-                )
-                fig.update_layout(
-                    showlegend=False,
-                    margin={"l": 10, "r": 10, "t": 20, "b": 40},
-                    xaxis={"tickangle": 0},
-                    yaxis={"dtick": 1},
-                )
-                st.plotly_chart(fig, width="stretch")
+                if HAS_PLOTLY:
+                    fig = px.bar(
+                        distribution,
+                        x="Decision",
+                        y="Invoices",
+                        color="Decision",
+                        color_discrete_map={
+                            "Approved": "#2e7d32",
+                            "Review": "#ed6c02",
+                            "Rejected": "#c62828",
+                            "Pending": "#1565c0",
+                        },
+                    )
+                    fig.update_layout(
+                        showlegend=False,
+                        margin={"l": 10, "r": 10, "t": 20, "b": 40},
+                        xaxis={"tickangle": 0},
+                        yaxis={"dtick": 1},
+                    )
+                    st.plotly_chart(fig, width="stretch")
+                else:
+                    st.bar_chart(
+                        distribution.set_index("Decision")["Invoices"],
+                        width="stretch",
+                    )
 
             else:
                 st.info("No invoices processed yet.")
