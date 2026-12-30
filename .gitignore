@@ -12,3 +12,6 @@ data/*.sqlite3
 .venv/
 venv/
 .agents/
+
+# Generated edge-case test PDFs
+tests/_edge_cases/
