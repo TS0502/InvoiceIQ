@@ -1,0 +1,1565 @@
+# InvoiceIQ — Complete Project Handoff
+## Project Status, Architecture, Implementation Details and Remaining Work
+
+**Last updated:** 29 December 2026  
+**Project deadline:** 1 January 2027  
+**Project:** InvoiceIQ — Automated Accounts Payable Invoice Processing and Purchase Order Reconciliation  
+**GitHub repository:** https://github.com/TS0502/InvoiceIQ  
+**Active Git branch:** `invoiceiq-core`  
+**Latest confirmed commit:** `6aec882`  
+**Development environment:** Windows, VS Code, Conda, Python 3.13.2
+
+---
+
+# 1. IMPORTANT INSTRUCTIONS FOR THE NEXT LLM
+
+You are taking over an ongoing software development project called InvoiceIQ.
+
+The user has already completed a substantial portion of the backend. Do not restart the project, recreate existing modules, or unnecessarily change working code.
+
+Your job is to continue from the existing implementation and complete the application.
+
+Follow these instructions carefully:
+
+1. Work step by step. Give the user one implementation task at a time.
+2. Provide complete file contents whenever a file needs to be created or replaced.
+3. Provide exact Windows terminal commands.
+4. Wait for the user's terminal output before proceeding to the next major step.
+5. Do not assume that a file has been saved simply because code was previously provided.
+6. Preserve existing functionality unless there is a clear reason to change it.
+7. Run tests after significant changes.
+8. Avoid unnecessary refactoring.
+9. Prioritise a working, polished demonstration over perfect architecture.
+10. The project deadline is 1 January 2027. Be conscious of time.
+
+The user is doing the implementation manually with the LLM. A previous attempt to use Gemini crashed, so assume that the user and the LLM are responsible for all development.
+
+**Do not spend excessive time fixing Ruff warnings before completing the application.** The current automated test suite passes.
+
+---
+
+# 2. PROJECT OVERVIEW
+
+## What is InvoiceIQ?
+
+InvoiceIQ is an automated accounts payable invoice-processing and purchase-order reconciliation application.
+
+The objective is to demonstrate how an organisation can automate invoice verification, identify discrepancies, prevent duplicate payments, and improve its accounts payable workflow.
+
+The application should allow a user to upload supplier invoices in PDF format, extract relevant information, compare invoice details against a purchase order register, and generate an explainable processing decision.
+
+## Core workflow
+
+1. Upload a supplier invoice PDF.
+2. Extract invoice information:
+   - Vendor name
+   - Invoice number
+   - Invoice date
+   - Purchase order number
+   - Currency
+   - Line-item descriptions
+   - Item codes
+   - Quantities
+   - Unit prices
+   - Line totals
+   - Subtotal
+   - Tax
+   - Grand total
+3. Retrieve the corresponding purchase order.
+4. Match invoice line items against PO line items.
+5. Check:
+   - Vendor consistency
+   - Currency consistency
+   - Item-code validity
+   - Unit-price consistency
+   - Quantity limits
+   - Previously approved invoice quantities
+   - Subtotal reconciliation
+   - Tax reconciliation
+   - Grand-total reconciliation
+   - Duplicate invoice submissions
+6. Generate a processing decision:
+   - APPROVE
+   - REVIEW
+   - REJECT
+7. Save the invoice and its processing results.
+8. Record an audit trail.
+9. Display invoice history and analytics through a Streamlit dashboard.
+
+## Important business logic
+
+The application must use deterministic Python validation rules.
+
+An LLM must NOT make the final approval or rejection decision.
+
+The rules engine should be explainable and reproducible.
+
+The current implementation uses:
+
+- APPROVE: All applicable matching and financial checks pass.
+- REVIEW: A discrepancy exists that requires human intervention.
+- REJECT: Critical conditions such as missing PO, vendor mismatch, or currency mismatch occur.
+
+Partial invoicing is supported.
+
+Previously approved invoices consume available PO quantities. REVIEW and REJECT invoices do not consume PO capacity.
+
+Duplicate detection is performed using:
+- SHA-256 file hashes.
+- Vendor name and invoice number combinations.
+
+OCR for scanned invoices has deliberately been deferred.
+
+---
+
+# 3. DEVELOPMENT ENVIRONMENT
+
+## Machine
+
+- Windows desktop
+- VS Code
+- Conda environment
+- Python 3.13.2
+
+## Project directory
+
+`D:\Zamp_test`
+
+## Conda environment
+
+The environment is located at:
+
+`C:\Users\Tanay Sudarshan\.conda\envs\venv`
+
+It is activated in the terminal and appears as:
+
+`(venv) D:\Zamp_test>`
+
+The environment does NOT need to be moved into the project directory.
+
+## Installed dependencies
+
+The following packages are installed and imports were successfully tested:
+
+| Package | Installed version |
+|---|---|
+| Streamlit | 1.69.0 |
+| Pandas | 2.3.0 |
+| PyMuPDF | 2.3 |
+| SQLAlchemy | 2.1.10 |
+| Plotly | 5.24.1 |
+| python-dateutil | 2.9.0.post0 |
+| Pydantic | 2.14.4 |
+| openpyxl | 3.1.5 |
+| pytest | 9.2.0 |
+| Ruff | 0.17.8 |
+
+Note: PyMuPDF is imported using `import pymupdf`.
+
+## requirements.txt
+
+The deployment dependencies currently pinned are:
+
+```text
+streamlit==1.69.0
+pandas==2.3.0
+pymupdf==2.3
+sqlalchemy==2.1.10
+plotly==5.24.1
+python-dateutil==2.9.0.post0
+pydantic==2.14.4
+openpyxl==3.1.5
+```
+
+Pytest and Ruff are development dependencies and are not included in the deployment requirements.
+
+---
+
+# 4. CURRENT PROJECT STRUCTURE
+
+The project structure is:
+
+```text
+D:\Zamp_test
+│
+├── .gitignore
+├── app.py
+├── README.md
+├── requirements.txt
+│
+├── config/
+│   └── settings.py
+│
+├── data/
+│   ├── .gitkeep
+│   ├── sample_po_register.csv
+│   ├── invoiceiq.db
+│   └── sample_invoices/
+│       └── sample_invoice_001.pdf
+│
+├── database/
+│   ├── .gitkeep
+│   ├── db.py
+│   └── models.py
+│
+├── docs/
+│   └── architecture.md
+│
+├── src/
+│   ├── __init__.py
+│   │
+│   ├── analytics/
+│   │   ├── __init__.py
+│   │   └── dashboard.py
+│   │
+│   ├── extraction/
+│   │   ├── __init__.py
+│   │   └── text_extractor.py
+│   │
+│   ├── ingestion/
+│   │   ├── __init__.py
+│   │   ├── invoice_reader.py
+│   │   ├── invoice_service.py
+│   │   └── po_importer.py
+│   │
+│   ├── matching/
+│   │   ├── __init__.py
+│   │   └── po_matcher.py
+│   │
+│   └── validation/
+│       ├── __init__.py
+│       └── rules.py
+│
+└── tests/
+    ├── __init__.py
+    ├── create_sample_invoice.py
+    ├── test_extraction.py
+    ├── test_matching.py
+    ├── test_validation.py
+    ├── test_po_matching_manual.py
+    └── test_validation_manual.py
+```
+
+Important:
+
+- `app.py` was confirmed blank before the first Streamlit implementation was provided.
+- The user subsequently received an initial `app.py` implementation, but has not yet confirmed that it was saved or successfully executed.
+- `config/settings.py` was also checked, but its contents have not been established in this handoff.
+- `data/invoiceiq.db` is a local SQLite database and is excluded from Git.
+- `data/sample_invoices/sample_invoice_001.pdf` is a sample PDF that was committed to Git.
+
+---
+
+# 5. GIT AND GITHUB STATUS
+
+Git is installed and working.
+
+Version:
+
+`git version 2.56.1.windows.2`
+
+Repository:
+
+`https://github.com/TS0502/InvoiceIQ`
+
+GitHub username:
+
+`TS0502`
+
+Active branch:
+
+`invoiceiq-core`
+
+The stable `main` branch has been retained separately.
+
+## Latest confirmed commit
+
+Commit:
+
+`6aec882`
+
+Message:
+
+`Complete invoice extraction, PO matching and validation engine`
+
+This commit was successfully pushed.
+
+The earlier commit was:
+
+`fd3da66`
+
+Message:
+
+`Implement database models and PO register importer`
+
+The latest confirmed push output:
+
+```text
+To https://github.com/TS0502/InvoiceIQ
+   fd3da66..6aec882  invoiceiq-core -> invoiceiq-core
+```
+
+The next LLM should begin by asking the user to run:
+
+```bash
+git status
+```
+
+Do not assume there are no uncommitted changes.
+
+---
+
+# 6. DATABASE IMPLEMENTATION
+
+## database/db.py
+
+The database uses SQLAlchemy and SQLite.
+
+Current implementation:
+
+```python
+from pathlib import Path
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATABASE_DIR = BASE_DIR / "data"
+DATABASE_DIR.mkdir(parents=True, exist_ok=True)
+DATABASE_PATH = DATABASE_DIR / "invoiceiq.db"
+DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
+
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    echo=False,
+)
+
+SessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=engine,
+)
+
+Base = declarative_base()
+
+
+def get_db():
+    """Provide a database session and close it after use."""
+    db = SessionLocal()
+
+    try:
+        yield db
+
+    finally:
+        db.close()
+
+
+def init_db():
+    """Create all registered database tables."""
+    Base.metadata.create_all(bind=engine)
+```
+
+Database initialisation was tested successfully.
+
+## database/models.py
+
+Five SQLAlchemy tables have been created.
+
+### PurchaseOrder
+
+Fields:
+- id
+- po_number
+- vendor_name
+- po_date
+- currency
+
+Relationships:
+- lines
+
+### PurchaseOrderLine
+
+Fields:
+- id
+- purchase_order_id
+- item_code
+- item_description
+- ordered_quantity
+- unit_price
+- tax_rate
+
+A unique constraint exists on:
+
+`(purchase_order_id, item_code)`
+
+### Invoice
+
+Fields:
+- id
+- vendor_name
+- invoice_number
+- invoice_date
+- po_number
+- currency
+- subtotal
+- tax_amount
+- total_amount
+- file_name
+- file_hash
+- status
+- decision_reason
+- uploaded_at
+
+Relationships:
+- lines
+- audit_logs
+
+### InvoiceLine
+
+Fields:
+- id
+- invoice_id
+- item_code
+- item_description
+- quantity
+- unit_price
+- line_total
+- tax_rate
+
+### AuditLog
+
+Fields:
+- id
+- invoice_id
+- action
+- decision
+- reason
+- created_at
+
+Relationships:
+- invoice
+
+Important field mapping:
+
+The PO and invoice line descriptions are called `item_description`, not `description`, in SQLAlchemy models.
+
+The Pydantic extraction model uses `description`.
+
+The application should map these fields correctly.
+
+Potential future improvement:
+
+The models currently use `datetime.utcnow()` in some defaults, which produces deprecation warnings under Python 3.13.
+
+This is not blocking, but can be updated to timezone-aware UTC timestamps later.
+
+---
+
+# 7. PURCHASE ORDER REGISTER
+
+## data/sample_po_register.csv
+
+The sample PO register contains:
+
+```csv
+po_number,vendor_name,po_date,currency,item_code,item_description,ordered_quantity,unit_price,tax_rate
+PO1001,ABC Supplies,2026-12-01,INR,LAP001,Laptop,100,50000,18
+PO1001,ABC Supplies,2026-12-01,INR,MOU001,Wireless Mouse,200,500,18
+PO1002,XYZ Technologies,2026-12-05,INR,MON001,Monitor,50,15000,18
+PO1003,Global Office,2026-12-08,INR,CHR001,Office Chair,100,5000,18
+PO1004,ABC Supplies,2026-12-10,INR,KEY001,Keyboard,100,1000,18
+```
+
+It contains:
+
+- 4 unique purchase orders.
+- 5 line items.
+- INR currency.
+- Tax rates of 18%.
+
+## src/ingestion/po_importer.py
+
+This module is implemented.
+
+It:
+1. Reads the PO register CSV.
+2. Checks required columns.
+3. Validates all required fields.
+4. Validates dates and numerical values.
+5. Checks for duplicate PO line items.
+6. Groups lines by PO number.
+7. Creates or updates purchase orders.
+8. Inserts PO line items.
+9. Commits the transaction.
+
+It is idempotent for repeated imports of the same register.
+
+Test output:
+
+```text
+PO REGISTER IMPORT SUCCESSFUL
+Purchase orders imported: 4
+Line items imported: 5
+```
+
+Important potential issue:
+
+When re-importing an existing PO, the current importer deletes and replaces its existing PO lines.
+
+This could overwrite PO information after invoices have already been processed.
+
+Before production use, protect POs that have associated invoices from accidental destructive re-imports.
+
+For the current demo, do not repeatedly re-import a modified PO register without considering this behaviour.
+
+---
+
+# 8. PDF INGESTION
+
+## src/ingestion/invoice_reader.py
+
+Implemented functionality:
+
+- SHA-256 file hashing.
+- Duplicate-file detection.
+- PDF validation.
+- File existence checks.
+- File extension validation.
+- Empty-file validation.
+- Maximum file size of 15 MB.
+- Maximum page count of 100.
+- Encrypted PDF detection.
+- Text extraction using PyMuPDF.
+- Detection of PDFs without extractable text.
+
+Scanned PDF/OCR support is deferred.
+
+### Important functions
+
+`calculate_file_hash(file_path)`
+
+Calculates SHA-256 hash.
+
+`check_duplicate(file_hash)`
+
+Checks whether the hash already exists in the database.
+
+`extract_pdf_text(file_path)`
+
+Extracts PDF text using PyMuPDF.
+
+`read_invoice(pdf_path)`
+
+Validates the PDF and returns metadata.
+
+Returned metadata includes:
+
+- file_name
+- file_path
+- file_size
+- file_hash
+- page_count
+- extracted_text
+
+### Sample PDF
+
+File:
+
+`data/sample_invoices/sample_invoice_001.pdf`
+
+The sample PDF contains:
+
+```text
+ABC SUPPLIES
+Vendor: ABC Supplies
+Invoice Number: INV-2026-001
+Invoice Date: 15-12-2026
+PO Number: PO1001
+Currency: INR
+
+ITEM CODE  DESCRIPTION       QTY    UNIT PRICE    TOTAL
+LAP001     Laptop            2      50000.00      100000.00
+MOU001     Wireless Mouse    5      500.00        2500.00
+
+Subtotal: 102500.00
+GST: 18450.00
+Grand Total: 120950.00
+```
+
+Successful PDF reader output:
+
+```text
+File: sample_invoice_001.pdf
+Pages: 1
+Size: 2766 bytes
+SHA-256: 26c3b92fea183bd4e1372daff38329367b72b139cea8d1abdf29e2f4b3dd82d9
+```
+
+The reader correctly detects duplicate submissions.
+
+---
+
+# 9. STRUCTURED INVOICE EXTRACTION
+
+## src/extraction/text_extractor.py
+
+This module converts raw invoice text into structured Pydantic data.
+
+It contains:
+
+- InvoiceLineItem model.
+- InvoiceData model.
+- Text normalisation.
+- Header extraction.
+- Currency extraction.
+- Decimal parsing.
+- Date parsing.
+- Line-item extraction.
+- Financial total extraction.
+
+### Important functions
+
+`clean_text(text)`
+
+Normalises whitespace and line breaks.
+
+`extract_field(text, patterns)`
+
+Extracts labelled values through regular expressions.
+
+`parse_decimal(value)`
+
+Converts monetary/numerical strings into Decimal.
+
+`parse_invoice_date(value)`
+
+Parses invoice dates.
+
+`extract_vendor_name(text)`
+
+`extract_invoice_number(text)`
+
+`extract_po_number(text)`
+
+`extract_currency(text)`
+
+`extract_invoice_totals(text)`
+
+`extract_line_items(text)`
+
+`extract_invoice_text(text)`
+
+The final function returns structured `InvoiceData`.
+
+Missing information is not fabricated.
+
+### Sample extraction output
+
+Expected values:
+
+| Field | Value |
+|---|---|
+| Vendor | ABC Supplies |
+| Invoice number | INV-2026-001 |
+| Date | 15 December 2026 |
+| PO number | PO1001 |
+| Currency | INR |
+| Subtotal | 102500.00 |
+| Tax | 18450.00 |
+| Grand total | 120950.00 |
+| Number of lines | 2 |
+
+Line items:
+
+| Item | Quantity | Unit price | Total |
+|---|---:|---:|---:|
+| LAP001 | 2 | 50000 | 100000 |
+| MOU001 | 5 | 500 | 2500 |
+
+### Known limitation
+
+The current extractor uses deterministic regex-based parsing.
+
+It is suitable for the supplied standardised sample invoices but will not reliably handle every supplier invoice layout.
+
+A future version could use OCR and/or an LLM for extraction assistance.
+
+However, the final validation and decision must remain deterministic.
+
+---
+
+# 10. INVOICE PERSISTENCE
+
+## src/ingestion/invoice_service.py
+
+Implemented functionality:
+
+`save_invoice(invoice_data, file_metadata)`
+
+It:
+- Validates required invoice fields.
+- Validates file metadata.
+- Checks SHA-256 duplicates.
+- Checks vendor/invoice-number duplicates.
+- Validates line items.
+- Creates an Invoice record.
+- Creates InvoiceLine records.
+- Creates an initial AuditLog entry.
+- Commits the transaction.
+- Returns the database invoice ID.
+
+Initial status:
+
+`PENDING`
+
+The module also handles:
+
+- InvoicePersistenceError
+- InvoiceAlreadyExistsError
+
+### Successful ingestion output
+
+```text
+INVOICE SAVED SUCCESSFULLY
+Database invoice ID: 1
+Vendor: ABC Supplies
+Invoice number: INV-2026-001
+Line items: 2
+Initial status: PENDING
+```
+
+Database verification confirmed:
+
+- 1 invoice.
+- 2 invoice lines.
+- 1 audit log.
+
+Re-running ingestion correctly reports a duplicate without producing a traceback.
+
+Potential improvement:
+
+The vendor/invoice-number duplicate check is performed in Python. A database-level unique constraint would provide stronger protection against concurrent duplicate submissions.
+
+---
+
+# 11. PURCHASE ORDER MATCHING ENGINE
+
+## src/matching/po_matcher.py
+
+This module compares invoice data with PO data.
+
+### Main function
+
+`match_invoice_to_po(invoice_id)`
+
+It:
+1. Retrieves the invoice.
+2. Checks whether the PO exists.
+3. Checks vendor consistency.
+4. Checks currency consistency.
+5. Retrieves PO lines.
+6. Retrieves invoice lines.
+7. Matches item codes.
+8. Checks unit prices.
+9. Checks tax rates where available.
+10. Checks ordered quantities.
+11. Checks previously approved quantities.
+12. Returns a structured matching result.
+
+### Previously approved quantities
+
+The function:
+
+`get_previously_approved_quantity(...)`
+
+Calculates previously approved quantities for a PO item.
+
+Only APPROVED invoices consume PO capacity.
+
+REVIEW and REJECT invoices do not consume capacity.
+
+### Matching statuses
+
+Possible matching results include:
+
+- MATCHED
+- ISSUES_FOUND
+- PO_NOT_FOUND
+
+The matching engine does not itself approve or reject invoices.
+
+It returns information to the validation engine.
+
+### Successful sample output
+
+The sample invoice matched PO1001 successfully.
+
+Remaining quantities:
+
+| Item | Ordered quantity | Invoice quantity | Remaining |
+|---|---:|---:|---:|
+| LAP001 | 100 | 2 | 98 |
+| MOU001 | 200 | 5 | 195 |
+
+The invoice remains PENDING until the validation engine is executed.
+
+---
+
+# 12. VALIDATION ENGINE
+
+## src/validation/rules.py
+
+This module contains the deterministic decision-making engine.
+
+### Main function
+
+`validate_invoice(invoice_id)`
+
+It:
+1. Loads the invoice.
+2. Checks current status.
+3. Runs PO matching.
+4. Checks missing PO.
+5. Checks vendor mismatch.
+6. Checks currency mismatch.
+7. Checks invoice line items.
+8. Reconciles subtotal.
+9. Reconciles tax.
+10. Reconciles grand total.
+11. Generates a decision.
+12. Saves the decision and reasons.
+13. Creates an audit log entry.
+
+### Financial precision
+
+Uses Decimal rather than floating-point arithmetic.
+
+Money tolerance:
+
+`Decimal("1.00")`
+
+This allows discrepancies of up to ₹1 for the relevant financial comparisons.
+
+### Decision matrix
+
+| Condition | Result |
+|---|---|
+| All matching and financial checks pass | APPROVE |
+| Price mismatch | REVIEW |
+| Quantity exceeds PO balance | REVIEW |
+| Unknown item | REVIEW |
+| Subtotal discrepancy | REVIEW |
+| Tax discrepancy | REVIEW |
+| Tax validation incomplete | REVIEW |
+| Missing PO | REJECT |
+| Vendor mismatch | REJECT |
+| Currency mismatch | REJECT |
+
+The rules engine persists the decision to the database.
+
+It also creates a `VALIDATION_COMPLETED` audit record.
+
+Previously APPROVED or REJECTED invoices cannot simply be revalidated.
+
+REVIEW invoices can be revalidated.
+
+### Sample invoice expected result
+
+The sample invoice should be:
+
+`APPROVE`
+
+Because:
+- Vendor matches.
+- PO exists.
+- Currency matches.
+- Both item codes exist.
+- Unit prices match.
+- Quantities are within PO limits.
+- Subtotal matches.
+- GST matches 18%.
+- Grand total matches.
+
+---
+
+# 13. TESTING STATUS
+
+The project currently has 22 automated tests.
+
+Command:
+
+```bash
+python -m pytest -v
+```
+
+Last confirmed result:
+
+```text
+================ test session starts ================
+platform win32 -- Python 3.13.2
+pytest-9.2.0
+
+collected 22 items
+
+tests/test_extraction.py::test_extract_vendor_name PASSED
+tests/test_extraction.py::test_extract_invoice_number PASSED
+tests/test_extraction.py::test_extract_invoice_date PASSED
+tests/test_extraction.py::test_extract_po_number PASSED
+tests/test_extraction.py::test_extract_currency PASSED
+tests/test_extraction.py::test_extract_financial_totals PASSED
+tests/test_extraction.py::test_extract_line_items PASSED
+
+tests/test_matching.py::test_correct_invoice_matches PASSED
+tests/test_matching.py::test_price_mismatch_is_detected PASSED
+tests/test_matching.py::test_quantity_exceeding_po_is_detected PASSED
+tests/test_matching.py::test_unknown_item_is_detected PASSED
+tests/test_matching.py::test_vendor_mismatch_is_detected PASSED
+tests/test_matching.py::test_currency_mismatch_is_detected
+PASSED
+tests/test_matching.py::test_previously_approved_invoice_consumes_po_capacity PASSED
+
+tests/test_validation.py::test_valid_invoice_is_approved PASSED
+tests/test_validation.py::test_price_mismatch_requires_review PASSED
+tests/test_validation.py::test_quantity_exceeding_po_requires_review PASSED
+tests/test_validation.py::test_vendor_mismatch_is_rejected PASSED
+tests/test_validation.py::test_currency_mismatch_is_rejected PASSED
+tests/test_validation.py::test_unknown_item_requires_review PASSED
+tests/test_validation.py::test_subtotal_discrepancy_requires_review PASSED
+tests/test_validation.py::test_missing_purchase_order_is_rejected PASSED
+
+========== 22 passed, 28 warnings in 1.34s ==========
+```
+
+**All 22 tests passed.**
+
+### Warnings
+
+There are 28 warnings, mostly third-party deprecation warnings.
+
+There are also SQLAlchemy warnings related to `datetime.utcnow()`.
+
+These warnings are not currently preventing execution.
+
+---
+
+# 14. RUFF STATUS
+
+Ruff is the Python linting tool.
+
+The current command:
+
+```bash
+ruff check .
+```
+
+Reports 5 errors.
+
+Four are ISC004 warnings involving implicit string concatenation inside collections.
+
+Three are in:
+
+`src/extraction/text_extractor.py`
+
+One is in:
+
+`src/validation/rules.py`
+
+One is an import-order issue in:
+
+`tests/test_extraction.py`
+
+The four ISC004 warnings can be fixed by putting the concatenated strings inside parentheses.
+
+Example:
+
+```python
+[
+    (
+        r"^(?:Invoice\s*(?:Number|No\.?|#)|Inv\.?\s*No\.?)"
+        r"\s*[:#\-]\s*([A-Z0-9][A-Z0-9/\-_]+)$"
+    ),
+]
+```
+
+The user decided to defer Ruff cleanup until the end.
+
+Do not spend time on this before getting the Streamlit application working.
+
+---
+
+# 15. STREAMLIT APPLICATION — NEXT MAJOR TASK
+
+This is the most important remaining implementation step.
+
+Streamlit 1.69.0 is installed and verified.
+
+Command executed:
+
+```bash
+python -c "import streamlit; print('Streamlit:', streamlit.__version__)"
+```
+
+Output:
+
+```text
+Streamlit: 1.69.0
+```
+
+The `app.py` file was previously confirmed blank.
+
+The user subsequently received an initial Streamlit implementation, but has not yet confirmed that the file was saved or run.
+
+Therefore, first inspect the current files:
+
+```bash
+type app.py
+type config\settings.py
+git status
+```
+
+Do not overwrite an existing implementation without checking it first.
+
+## Required Streamlit functionality
+
+The app should be polished and suitable for a live business demonstration.
+
+Suggested layout:
+
+### Sidebar
+
+- InvoiceIQ branding.
+- Dashboard.
+- Upload & Process Invoice.
+- Invoice History.
+- Purchase Order Register.
+- Analytics.
+- Audit Trail.
+
+### Dashboard
+
+Display KPI cards:
+
+- Total invoices processed.
+- Approved invoices.
+- Invoices requiring review.
+- Rejected invoices.
+- Total invoice value.
+- PO utilisation.
+
+Charts:
+- Invoice decision breakdown.
+- Monthly invoice processing trend.
+- Invoice value by vendor.
+- PO utilisation.
+- Exception categories.
+
+Tables:
+- Recent invoices.
+- Recent processing decisions.
+
+### Upload & Process Invoice
+
+The user should be able to:
+
+1. Upload a PDF invoice.
+2. View the file name.
+3. Process the invoice.
+4. See extracted information.
+5. See extracted line items.
+6. See the matching PO.
+7. See matching discrepancies.
+8. See financial reconciliation.
+9. See the final decision.
+10. See decision explanations.
+
+The app must use the existing backend functions.
+
+Expected imports include:
+
+```python
+from database.db import init_db
+from src.ingestion.invoice_reader import read_invoice
+from src.extraction.text_extractor import extract_invoice_text
+from src.ingestion.invoice_service import save_invoice
+from src.matching.po_matcher import match_invoice_to_po
+from src.validation.rules import validate_invoice
+```
+
+Use actual class and exception names from the existing files.
+
+### Important integration consideration: Streamlit uploads
+
+The current `read_invoice()` accepts a filesystem path.
+
+A Streamlit UploadedFile object provides bytes rather than a normal filesystem path.
+
+The recommended approach is:
+
+1. Receive uploaded file.
+2. Write its bytes to a temporary `.pdf` file.
+3. Call `read_invoice()` on that temporary file.
+4. Extract structured invoice data.
+5. Save the invoice and metadata.
+6. Run PO matching and validation.
+7. Clean up the temporary file.
+
+Handle duplicate errors gracefully.
+
+Relevant exception names:
+
+- `DuplicateInvoiceError`
+- `InvoiceAlreadyExistsError`
+- `InvoicePersistenceError`
+
+Do not simply pass the Streamlit UploadedFile object into `read_invoice()` without adapting the interface.
+
+### PO register import
+
+The application should initialise the database and make sure the sample PO register is imported when required.
+
+Use:
+
+```python
+from database.db import init_db
+from src.ingestion.po_importer import import_po_register
+```
+
+Avoid re-importing unnecessarily on every rerun.
+
+The importer currently replaces existing PO lines on re-import, so be careful about destructive updates.
+
+### Invoice History
+
+Show:
+- Invoice number.
+- Vendor.
+- PO number.
+- Invoice date.
+- Amount.
+- Status.
+- Upload date.
+
+Allow the user to inspect a particular invoice.
+
+### Purchase Order Register
+
+Display:
+- PO number.
+- Vendor.
+- Date.
+- Currency.
+- Item codes.
+- Ordered quantities.
+- Already consumed quantities.
+- Remaining quantities.
+
+### Audit Trail
+
+Display:
+- Invoice number.
+- Action.
+- Decision.
+- Reason.
+- Timestamp.
+
+---
+
+# 16. STREAMLIT DEMO DESIGN
+
+The project should look like an actual business application, not a basic student dashboard.
+
+Suggested visual direction:
+
+- Clean enterprise finance application.
+- Navy/dark blue accents.
+- White or light-grey background.
+- Green for APPROVE.
+- Amber for REVIEW.
+- Red for REJECT.
+- Clean KPI cards.
+- Compact tables.
+- Professional typography.
+- Consistent spacing.
+- Clear navigation.
+
+Avoid excessive decoration.
+
+The application should clearly communicate:
+
+**InvoiceIQ — Intelligent Accounts Payable Automation**
+
+Suggested tagline:
+
+"Automated invoice extraction, purchase order matching and financial validation."
+
+The most important demo screen is the invoice-processing screen.
+
+The user should be able to upload the sample invoice and see an APPROVE decision with all checks passing.
+
+Also demonstrate at least one exception case, such as a price mismatch or quantity discrepancy.
+
+---
+
+# 17. ADDITIONAL TEST SCENARIOS
+
+Existing tests cover extraction, matching and validation.
+
+For the final demo, create a few sample invoices with different outcomes.
+
+Suggested scenarios:
+
+| Scenario | Expected decision |
+|---|---|
+| Correct invoice | APPROVE |
+| Price mismatch | REVIEW |
+| Quantity exceeds PO balance | REVIEW |
+| Unknown item code | REVIEW |
+| Vendor mismatch | REJECT |
+| Currency mismatch | REJECT |
+| Missing PO | REJECT |
+| Duplicate invoice | Duplicate warning |
+
+The existing sample invoice is the correct invoice scenario.
+
+Do not compromise the database's existing duplicate detection to make repeat demos easier.
+
+If the user wants to rerun the same sample invoice, explain that the duplicate check is working as designed. Use a fresh invoice number or a clean demo database when appropriate.
+
+---
+
+# 18. ANALYTICS MODULE
+
+There is already a file:
+
+`src/analytics/dashboard.py`
+
+Inspect it before implementing additional analytics.
+
+The dashboard should use SQLAlchemy queries and Pandas/Plotly.
+
+Potential metrics:
+
+- Number of invoices processed.
+- Approval rate.
+- Review rate.
+- Rejection rate.
+- Total invoice amount.
+- Average invoice amount.
+- Vendor-wise invoice value.
+- Most frequent discrepancies.
+- PO utilisation.
+- Remaining PO balances.
+- Monthly processing volume.
+
+Make sure that analytics use actual database values rather than hardcoded demonstration numbers.
+
+---
+
+# 19. DEPLOYMENT
+
+The intended deployment platform is Streamlit Community Cloud.
+
+The repository is:
+
+https://github.com/TS0502/InvoiceIQ
+
+Deployment requirements:
+
+1. Push the latest implementation to GitHub.
+2. Confirm `requirements.txt`.
+3. Confirm `app.py` is at repository root.
+4. Create a Streamlit Community Cloud deployment.
+5. Select the repository.
+6. Select branch `invoiceiq-core` initially.
+7. Set the main file path to `app.py`.
+8. Deploy.
+9. Test the deployed application.
+
+Important:
+
+SQLite persistence on Streamlit Community Cloud may not be durable across restarts/redeployments.
+
+For the deadline demonstration, a temporary local SQLite database is acceptable.
+
+If deployment requires durable storage, consider a hosted PostgreSQL database later.
+
+Do not spend too much time building cloud database infrastructure before the application itself works.
+
+---
+
+# 20. README AND DOCUMENTATION
+
+The existing files:
+
+- `README.md`
+- `docs/architecture.md`
+
+Need to be checked and updated.
+
+README should contain:
+
+1. Project overview.
+2. Business problem.
+3. Features.
+4. Technology stack.
+5. Architecture.
+6. Installation.
+7. Running locally.
+8. Sample invoice instructions.
+9. Validation decision logic.
+10. Screenshots.
+11. Limitations.
+12. Deployment link once available.
+
+Architecture documentation should explain:
+
+PDF ingestion → Text extraction → Structured invoice data → PO matching → Financial validation → Decision → Audit logging → Analytics.
+
+---
+
+# 21. REMAINING WORK — PRIORITY ORDER
+
+The deadline is 1 January 2027.
+
+The project is not starting from zero. The backend is substantially complete.
+
+Prioritise the following.
+
+## Priority 1 — Verify Streamlit implementation
+
+- Inspect app.py.
+- Inspect config/settings.py.
+- Check Git status.
+- Confirm whether the initial app.py implementation was saved.
+- Run Streamlit locally.
+
+Command:
+
+```bash
+streamlit run app.py
+```
+
+## Priority 2 — Debug integration
+
+Verify:
+- Database initialisation.
+- PO import.
+- PDF upload.
+- Temporary file handling.
+- Text extraction.
+- Invoice persistence.
+- PO matching.
+- Validation.
+- Duplicate detection.
+- Dashboard queries.
+
+## Priority 3 — Complete UI
+
+Build:
+- Dashboard.
+- Invoice upload and processing.
+- Invoice history.
+- PO register.
+- Analytics.
+- Audit trail.
+
+## Priority 4 — Demo testing
+
+Test:
+- Correct invoice.
+- Price mismatch.
+- Quantity mismatch.
+- Vendor mismatch.
+- Duplicate submission.
+
+## Priority 5 — Documentation
+
+Update README and architecture documentation.
+
+## Priority 6 — Deployment
+
+Deploy on Streamlit Community Cloud.
+
+## Priority 7 — Final quality checks
+
+Run:
+
+```bash
+python -m pytest -v
+ruff check .
+```
+
+Fix remaining lint issues where practical.
+
+Then:
+
+```bash
+git add .
+git commit -m "Complete InvoiceIQ Streamlit application"
+git push origin invoiceiq-core
+```
+
+---
+
+# 22. USEFUL WINDOWS COMMANDS
+
+Activate Conda environment if required:
+
+```bash
+conda activate venv
+```
+
+Navigate to project:
+
+```bash
+cd /d D:\Zamp_test
+```
+
+Run the app:
+
+```bash
+streamlit run app.py
+```
+
+Run all tests:
+
+```bash
+python -m pytest -v
+```
+
+Run Ruff:
+
+```bash
+ruff check .
+```
+
+Check Git:
+
+```bash
+git status
+```
+
+Check database tables:
+
+```bash
+python -c "from sqlalchemy import inspect; from database.db import engine; print(inspect(engine).get_table_names())"
+```
+
+Check installed packages:
+
+```bash
+python -c "import streamlit, pandas, pymupdf, sqlalchemy, plotly, dateutil, pydantic, openpyxl, pytest, ruff; print('ALL IMPORTS SUCCESSFUL')"
+```
+
+Check Streamlit:
+
+```bash
+python -c "import streamlit; print('Streamlit:', streamlit.__version__)"
+```
+
+---
+
+# 23. KNOWN LIMITATIONS AND TECHNICAL DEBT
+
+These issues are known and should be considered during further development.
+
+1. OCR for scanned PDFs is deferred.
+2. Regex extraction may not handle every invoice template.
+3. The current PO importer replaces existing lines on re-import.
+4. Vendor/invoice-number duplicate detection is not enforced through a database unique constraint.
+5. SQLAlchemy uses deprecated `datetime.utcnow()` in some defaults.
+6. Ruff reports five issues, four of which are ISC004.
+7. Streamlit integration has not yet been confirmed working.
+8. Cloud SQLite persistence may not be durable.
+9. No authentication or user-role management has been implemented.
+10. The current system is a functional prototype rather than a production-ready AP platform.
+
+Do not try to fix every limitation before the demo.
+
+Focus on a reliable end-to-end workflow.
+
+---
+
+# 24. WHAT THE NEXT LLM SHOULD DO FIRST
+
+The first response should acknowledge the project status and continue from the current point.
+
+Ask the user to execute:
+
+```bash
+cd /d D:\Zamp_test
+git status
+type app.py
+type config\settings.py
+```
+
+Then inspect the output.
+
+The most important question is whether the first Streamlit implementation was saved into `app.py`.
+
+If it is still blank, provide the complete application code.
+
+If it contains code, review it and continue from that version.
+
+Do not rewrite working backend modules.
+
+After confirming the app file, proceed with:
+
+```bash
+streamlit run app.py
+```
+
+Debug one error at a time.
+
+---
+
+# 25. FINAL PROJECT STATUS SUMMARY
+
+| Component | Status |
+|---|---|
+| Python environment | Complete |
+| Dependencies | Installed |
+| Git/GitHub | Working |
+| Project structure | Created |
+| SQLite database | Working |
+| SQLAlchemy models | Complete |
+| PO register importer | Working |
+| Sample PO register | Created |
+| PDF reader | Working |
+| PDF text extraction | Working |
+| Structured invoice extraction | Working |
+| Invoice persistence | Working |
+| Duplicate detection | Working |
+| PO matching engine | Working |
+| Financial validation | Working |
+| Decision engine | Working |
+| Audit logging | Implemented |
+| Automated tests | 22/22 passing |
+| Ruff cleanup | Deferred |
+| Streamlit installed | Complete |
+| Streamlit app | Not yet verified |
+| Dashboard | To verify/complete |
+| Invoice upload UI | To verify/complete |
+| Invoice history | To verify/complete |
+| PO dashboard | To verify/complete |
+| Analytics UI | To verify/complete |
+| Final demo | Pending |
+| README | To review |
+| Deployment | Pending |
+
+---
+
+# FINAL NOTE
+
+InvoiceIQ already has a working backend for invoice extraction, persistence, PO matching, and deterministic financial validation.
+
+The most important remaining task is to connect that backend to a polished Streamlit interface and demonstrate the complete workflow.
+
+Do not restart development.
+
+Do not replace working code without a reason.
+
+Do not spend excessive time on linting or optional features.
+
+**The objective is to deliver a reliable, professional end-to-end InvoiceIQ demonstration by 1 January 2027.**
